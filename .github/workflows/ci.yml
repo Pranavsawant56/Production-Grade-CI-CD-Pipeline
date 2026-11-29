@@ -209,3 +209,64 @@ jobs:
           kubectl rollout status deployment/flask-api -n staging --timeout=300s
           kubectl get pods -n staging
           kubectl get services -n staging
+
+  deploy-prod:
+    needs: deploy-staging
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: prod
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ secrets.AWS_EKS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Configure kubectl
+        run: |
+          aws eks update-kubeconfig \
+            --region "$AWS_REGION" \
+            --name flask-api-cluster
+
+      - name: Verify deployment permissions
+        run: |
+          kubectl auth can-i create deployments -n prod
+          kubectl auth can-i patch deployments -n prod
+          kubectl auth can-i create services -n prod
+          kubectl auth can-i patch services -n prod
+
+      - name: Set up Kustomize
+        uses: imranismail/setup-kustomize@v2
+        with:
+          kustomize-version: "5.7.1"
+
+      - name: Update Docker image
+        working-directory: k8s/overlays/prod
+        env:
+          ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          ECR_REGISTRY="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
+
+          kustomize edit set image "flask-api=$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
+
+      - name: Verify Kubernetes manifests
+        run: kubectl kustomize k8s/overlays/prod
+
+      - name: Deploy application to Production
+        run: kubectl apply -k k8s/overlays/prod
+
+      - name: Verify deployment
+        run: |
+          kubectl rollout status deployment/flask-api -n prod --timeout=300s
+          kubectl get pods -n prod
+          kubectl get services -n prod
