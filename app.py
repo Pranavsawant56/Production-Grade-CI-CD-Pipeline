@@ -20,6 +20,10 @@ dummy_data = load_data()
 def home():
     return jsonify(message="Welcome to the Flask API!", data=dummy_data)
 
+@app.route("/version")
+def version():
+    return {"version": "2.0.0"}    
+
 
 @app.route("/api")
 def api():
