@@ -112,9 +112,9 @@ jobs:
 
       - name: Configure kubectl
         run: |
-          aws eks update-kubeconfig \
-            --region "${{ vars.AWS_REGION }}" \
-            --name flask-api-cluster
+         aws eks update-kubeconfig \
+         --region "${{ vars.AWS_REGION }}" \
+         --name flask-api-cluster
 
       - name: Verify deployment permissions
         run: |
